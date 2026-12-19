@@ -20,11 +20,25 @@ android {
     namespace = "cx.linke.dstouchscreen"
     compileSdk = 35
 
+    val resolvedVersionCode =
+        providers
+            .gradleProperty("buildNumber")
+            .orNull
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { raw ->
+                val code = raw.toIntOrNull()
+                require(code != null && code > 0) {
+                    "buildNumber must be a positive Int, got: $raw"
+                }
+                code
+            } ?: 1
+
     defaultConfig {
         applicationId = "cx.linke.dstouchscreen"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
+        versionCode = resolvedVersionCode
         versionName = "1.0.0"
     }
 
