@@ -200,6 +200,10 @@ class StreamSession(
                 input.readFully(scratch, 0, size)
 
                 if (ControlProtocol.isControlFrame(rawFlags)) {
+                    if (size > MAX_CONTROL_FRAME_BYTES) {
+                        disconnectReason = "Control frame too large: $size"
+                        break
+                    }
                     if (!controlTimeoutEnabled) {
                         connectedSocket.soTimeout = CONTROL_READ_TIMEOUT_MS
                         controlTimeoutEnabled = true
@@ -658,8 +662,9 @@ class StreamSession(
         const val CONTROL_READ_TIMEOUT_MS = 15_000
         const val SOCKET_RCVBUF_BYTES = 262_144
         const val MAX_DECODER_INPUT_BYTES = 512 * 1024
+        const val MAX_CONTROL_FRAME_BYTES = 512 * 1024
         const val MAX_CONTROL_OUT_QUEUE = 64
-        const val MAX_CONTROL_IN_QUEUE = 512
+        const val MAX_CONTROL_IN_QUEUE = 32
         const val DEQUEUE_INPUT_TIMEOUT_US = 50_000L
         const val DEQUEUE_OUTPUT_TIMEOUT_US = 20_000L
         const val TEARDOWN_JOIN_TIMEOUT_MS = 500L

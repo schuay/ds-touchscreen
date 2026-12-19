@@ -47,7 +47,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     private val bootingLabel: TextView
 
     private val adapter = GameTileAdapter()
-    private var displayedRev: Long = -1L
+    private var displayedSnapshot: LibrarySnapshot? = null
     private var activeGameId: Int = -1
     private var bootingGameTitle: String? = null
 
@@ -247,9 +247,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         addView(bootingScrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        updateColumnCount(w)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        updateColumnCount(MeasureSpec.getSize(widthMeasureSpec))
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     private fun updateColumnCount(widthPx: Int) {
@@ -261,6 +261,14 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         if (gridView.numColumns != cols) {
             gridView.numColumns = cols
         }
+    }
+
+    fun reset() {
+        displayedSnapshot = null
+        activeGameId = -1
+        bootingGameTitle = null
+        bootingScrim.visibility = View.GONE
+        adapter.submit(emptyList(), -1)
     }
 
     fun bind(
@@ -294,7 +302,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             gridView.visibility = View.GONE
             emptyCard.visibility = View.GONE
             loadingCard.visibility = View.VISIBLE
-            displayedRev = -1L
+            displayedSnapshot = null
+            this.activeGameId = -1
             adapter.submit(emptyList(), -1)
             return
         }
@@ -311,21 +320,17 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         if (snapshot.games.isEmpty()) {
             gridView.visibility = View.GONE
             emptyCard.visibility = View.VISIBLE
-            displayedRev = snapshot.rev
+            displayedSnapshot = snapshot
+            this.activeGameId = -1
             adapter.submit(emptyList(), -1)
         } else {
             emptyCard.visibility = View.GONE
             gridView.visibility = View.VISIBLE
-            if (
-                displayedRev != snapshot.rev ||
-                    this.activeGameId != activeGameId ||
-                    adapter.count != count
-            ) {
-                displayedRev = snapshot.rev
+            if (displayedSnapshot !== snapshot || this.activeGameId != activeGameId) {
+                displayedSnapshot = snapshot
                 this.activeGameId = activeGameId
                 adapter.submit(snapshot.games, activeGameId)
             }
-            updateColumnCount(width)
         }
     }
 

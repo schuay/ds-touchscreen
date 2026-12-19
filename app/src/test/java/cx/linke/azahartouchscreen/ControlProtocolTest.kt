@@ -140,11 +140,56 @@ class ControlProtocolTest {
         assertNull(assembler.onChunk(rev = 1L, index = 0, count = 3, items = listOf("a")))
         // New rev arrives mid-transfer -> partial rev 1 discarded.
         assertNull(assembler.onChunk(rev = 2L, index = 1, count = 2, items = listOf("y", "z")))
+        // Duplicate delivery of index 1 must NOT trigger premature completion before index 0
+        // arrives!
+        assertNull(assembler.onChunk(rev = 2L, index = 1, count = 2, items = listOf("y", "z")))
         val completed = assembler.onChunk(rev = 2L, index = 0, count = 2, items = listOf("x"))
         assertEquals(2L to listOf("x", "y", "z"), completed)
 
         // Single-chunk empty library completes immediately.
         assertEquals(3L to emptyList<String>(), assembler.onChunk(3L, 0, 1, emptyList()))
+    }
+
+    @Test
+    fun parseServerMessage_handlesNullStringsMalformedBase64NegativeGameIdAndSubSlices() {
+        // Explicit JSON null in optional string fields must map to "" rather than "null".
+        val nullResult =
+            ControlProtocol.parseServerMessage(
+                """{"type":"result","id":5,"ok":false,"message":null}"""
+            ) as? ServerControlMessage.Result
+        assertEquals(ServerControlMessage.Result(5L, false, ""), nullResult)
+
+        val nullState =
+            ControlProtocol.parseServerMessage("""{"type":"state","state":"idle","title":null}""")
+                as? ServerControlMessage.State
+        assertNotNull(nullState)
+        assertEquals("", nullState!!.title)
+
+        // Malformed Base64 in iconPngB64 falls back cleanly to null iconPngBytes.
+        val badB64Chunk =
+            ControlProtocol.parseServerMessage(
+                """{"type":"library","rev":1,"index":0,"count":1,"games":[{"id":0,"title":null,"iconPngB64":"!!!not-base64!!!"}]}"""
+            ) as? ServerControlMessage.LibraryChunk
+        assertNotNull(badB64Chunk)
+        assertEquals("", badB64Chunk!!.games[0].title)
+        assertNull(badB64Chunk.games[0].iconPngBytes)
+
+        // Negative game id in library chunk must be rejected.
+        assertNull(
+            ControlProtocol.parseServerMessage(
+                """{"type":"library","rev":1,"index":0,"count":1,"games":[{"id":-1,"title":"Bad"}]}"""
+            )
+        )
+
+        // Sub-slice ByteArray parsing (simulating scratch read buffer with trailing bytes).
+        val validBytes =
+            """{"type":"result","id":7,"ok":true,"message":"Saved"}"""
+                .toByteArray(StandardCharsets.UTF_8)
+        val padded = validBytes + "TRAILING_GARBAGE".toByteArray(StandardCharsets.UTF_8)
+        val subParsed =
+            ControlProtocol.parseServerMessage(padded, validBytes.size)
+                as? ServerControlMessage.Result
+        assertEquals(ServerControlMessage.Result(7L, true, "Saved"), subParsed)
     }
 
     @Test

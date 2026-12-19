@@ -75,6 +75,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var prefs: HostPrefs
     private lateinit var discovery: HostDiscovery
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var surfaceView: AspectRatioSurfaceView
     private lateinit var noVideoNotice: TextView
     private lateinit var libraryView: LibraryGridView
@@ -141,6 +142,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
                 stopDiscovery()
                 cancelPendingCommandTimeouts()
+                libraryView.reset()
                 uiState = UiState.Streaming(host = session.endpoint)
                 applyStateChrome()
                 renderUi()
@@ -151,6 +153,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 activeSession = null
                 surfaceView.resetTouch()
                 cancelPendingCommandTimeouts()
+                libraryView.reset()
                 hideResultPill()
 
                 when (val current = uiState) {
@@ -217,6 +220,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         prefs = HostPrefs(this)
         discovery = HostDiscovery(this, discoveryListener)
 
+        rootContainer = findViewById(R.id.root_container)
         surfaceView = findViewById(R.id.surface_view)
         noVideoNotice = findViewById(R.id.no_video_notice)
         libraryView = findViewById(R.id.library_view)
@@ -261,6 +265,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun onDestroy() {
         discovery.stop()
         cancelPendingCommandTimeouts()
+        if (::libraryView.isInitialized) {
+            libraryView.reset()
+        }
         hideResultPill()
         stopCurrentSession(await = false)
         unregisterBackCallback()
@@ -308,7 +315,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun setupWindowInsets() {
         val density = resources.displayMetrics.density
         val basePillPad = (12f * density).toInt()
-        window.decorView.setOnApplyWindowInsetsListener { _, windowInsets ->
+        rootContainer.setOnApplyWindowInsetsListener { _, windowInsets ->
             val left: Int
             val top: Int
             val right: Int
@@ -334,8 +341,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 left = maxOf(sysLeft, cutout?.safeInsetLeft ?: 0)
                 top = maxOf(sysTop, cutout?.safeInsetTop ?: 0)
                 right = maxOf(sysRight, cutout?.safeInsetRight ?: 0)
-                bottom = cutout?.safeInsetBottom ?: 0
-                imeBottom = maxOf(sysBottom, bottom)
+                bottom = maxOf(sysBottom, cutout?.safeInsetBottom ?: 0)
+                imeBottom = bottom
             }
 
             overlayRoot.setPadding(left, top, right, imeBottom)
@@ -439,6 +446,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val isActiveGame =
             serverState.state != EmulationState.IDLE &&
                 serverState.libraryRev == library.rev &&
+                serverState.gameId >= 0 &&
                 serverState.gameId == game.id
         if (isActiveGame) {
             uiState = current.copy(browsing = false)
@@ -541,7 +549,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (result.message.isNotBlank()) {
             showResultPill(result.message, ok = result.ok)
         } else if (!result.ok) {
-            showResultPill(getString(R.string.command_no_response), ok = false)
+            showResultPill(getString(R.string.command_failed), ok = false)
         }
         renderUi()
     }
@@ -578,6 +586,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun enterPicker(errorMessage: String? = null) {
         cancelPendingCommandTimeouts()
+        libraryView.reset()
         hideResultPill()
         uiState = UiState.Picker(errorMessage = errorMessage)
         reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
@@ -593,6 +602,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun enterConnecting(endpoint: HostEndpoint, discoverForDhcp: Boolean) {
         val leavingPicker = uiState is UiState.Picker
         cancelPendingCommandTimeouts()
+        libraryView.reset()
         hideResultPill()
         reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
         lastBackPressMs = 0L
@@ -618,6 +628,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun enterResolvingService(service: NsdServiceInfo) {
         val leavingPicker = uiState is UiState.Picker
         cancelPendingCommandTimeouts()
+        libraryView.reset()
         hideResultPill()
         reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
         lastBackPressMs = 0L
@@ -653,6 +664,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun enterReconnecting(host: HostEndpoint) {
         cancelPendingCommandTimeouts()
+        libraryView.reset()
         hideResultPill()
         uiState = UiState.Reconnecting(host)
         reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
@@ -723,25 +735,44 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun pauseForBackground(awaitSurface: Boolean) {
-        if (resumeHost == null) {
-            when (val current = uiState) {
-                is UiState.Streaming -> resumeHost = current.host
-                is UiState.Reconnecting -> resumeHost = current.host
-                is UiState.Connecting -> {
-                    if (current.host != null) {
-                        resumeHost = current.host
-                    } else {
-                        uiState = UiState.Picker()
-                        renderUi()
-                    }
-                }
-                is UiState.Picker -> Unit
-            }
-        }
-
         stopDiscovery()
         hideResultPill()
         stopCurrentSession(await = awaitSurface)
+        libraryView.reset()
+
+        when (val current = uiState) {
+            is UiState.Streaming -> {
+                if (resumeHost == null) {
+                    resumeHost = current.host
+                }
+                uiState =
+                    UiState.Connecting(
+                        displayName = current.host.displayName,
+                        host = current.host,
+                        discoverForDhcp = true,
+                    )
+                applyStateChrome()
+                renderUi()
+            }
+            is UiState.Reconnecting -> {
+                if (resumeHost == null) {
+                    resumeHost = current.host
+                }
+            }
+            is UiState.Connecting -> {
+                if (current.host != null) {
+                    if (resumeHost == null) {
+                        resumeHost = current.host
+                    }
+                } else {
+                    uiState = UiState.Picker()
+                    applyStateChrome()
+                    renderUi()
+                }
+            }
+            is UiState.Picker -> Unit
+        }
+
         setKeepScreenOn(false)
     }
 

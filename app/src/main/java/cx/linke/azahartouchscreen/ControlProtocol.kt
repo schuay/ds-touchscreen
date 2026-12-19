@@ -112,7 +112,7 @@ object ControlProtocol {
                 return null
             }
 
-        return when (obj.optString("type", "")) {
+        return when (obj.optNonNullString("type", "")) {
             "state" -> parseState(obj)
             "library" -> parseLibraryChunk(obj)
             "result" -> parseResult(obj)
@@ -121,21 +121,23 @@ object ControlProtocol {
     }
 
     private fun parseState(obj: JSONObject): ServerControlMessage.State? {
-        val state = EmulationState.fromWire(obj.optString("state", "")) ?: return null
+        val state = EmulationState.fromWire(obj.optNonNullString("state", "")) ?: return null
         val caps = LinkedHashSet<String>()
         val capsArr = obj.optJSONArray("capabilities")
         if (capsArr != null) {
             for (i in 0 until capsArr.length()) {
-                val cap = capsArr.optString(i, "")
-                if (cap.isNotEmpty()) {
-                    caps.add(cap)
+                if (!capsArr.isNull(i)) {
+                    val cap = capsArr.optString(i, "")
+                    if (cap.isNotEmpty()) {
+                        caps.add(cap)
+                    }
                 }
             }
         }
         return ServerControlMessage.State(
             capabilities = caps,
             state = state,
-            title = obj.optString("title", ""),
+            title = obj.optNonNullString("title", ""),
             libraryRev = obj.optLong("libraryRev", 0L),
             gameId = obj.optInt("gameId", -1),
             newestSaveEpochSec = obj.optLong("newestSaveEpochSec", 0L).coerceAtLeast(0L),
@@ -160,12 +162,15 @@ object ControlProtocol {
             for (i in 0 until gamesArr.length()) {
                 val g = gamesArr.getJSONObject(i)
                 val id = g.getInt("id")
-                val title = g.optString("title", "")
+                if (id < 0) {
+                    return null
+                }
+                val title = g.optNonNullString("title", "")
                 val favorite = g.optBoolean("favorite", false)
                 val playTimeSec = g.optLong("playTimeSec", 0L).coerceAtLeast(0L)
                 val iconBytes =
                     if (g.has("iconPngB64") && !g.isNull("iconPngB64")) {
-                        val b64 = g.optString("iconPngB64", "")
+                        val b64 = g.optNonNullString("iconPngB64", "")
                         if (b64.isNotEmpty()) {
                             runCatching { decoder.decode(b64) }.getOrNull()
                         } else {
@@ -201,12 +206,15 @@ object ControlProtocol {
             ServerControlMessage.Result(
                 id = obj.getLong("id"),
                 ok = obj.getBoolean("ok"),
-                message = obj.optString("message", ""),
+                message = obj.optNonNullString("message", ""),
             )
         } catch (_: JSONException) {
             null
         }
     }
+
+    private fun JSONObject.optNonNullString(key: String, fallback: String = ""): String =
+        if (isNull(key)) fallback else optString(key, fallback)
 
     fun requiredCapability(command: ClientCommand): String =
         when (command) {
