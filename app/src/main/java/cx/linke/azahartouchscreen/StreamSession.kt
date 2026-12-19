@@ -3,6 +3,8 @@
 
 package cx.linke.azahartouchscreen
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -19,6 +21,17 @@ import java.io.IOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
+
+data class LibraryGame(
+    val id: Int,
+    val title: String,
+    val favorite: Boolean,
+    val playTimeSec: Long,
+    val icon: Bitmap?,
+)
+
+data class LibrarySnapshot(val rev: Long, val games: List<LibraryGame>)
 
 class StreamSession(
     val endpoint: HostEndpoint,
@@ -29,12 +42,21 @@ class StreamSession(
         fun onConnected(session: StreamSession)
 
         fun onDisconnected(session: StreamSession, reason: String)
+
+        fun onStateChanged(session: StreamSession, state: ServerControlMessage.State) {}
+
+        fun onLibraryUpdated(session: StreamSession, snapshot: LibrarySnapshot) {}
+
+        fun onCommandResult(session: StreamSession, result: ServerControlMessage.Result) {}
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stateLock = Any()
     private val touchLock = Object()
+    private val controlLock = Object()
     private val touchCoalescer = TouchCoalescer()
+    private val controlSendQueue = ArrayDeque<ByteArray>()
+    private val controlReceiveQueue = ArrayDeque<ByteArray>()
 
     @Volatile private var running = true
     @Volatile private var streamReady = false
@@ -43,6 +65,7 @@ class StreamSession(
     private var netThread: Thread? = null
     private var outputDrainThread: Thread? = null
     private var touchThread: Thread? = null
+    private var controlThread: Thread? = null
 
     fun start() {
         synchronized(stateLock) {
@@ -62,10 +85,22 @@ class StreamSession(
         }
     }
 
+    fun sendCommand(command: ClientCommand): Boolean {
+        if (!streamReady) return false
+        val packet = ControlProtocol.encodeCommandPacket(command) ?: return false
+        synchronized(touchLock) {
+            if (!streamReady || controlSendQueue.size >= MAX_CONTROL_OUT_QUEUE) return false
+            controlSendQueue.addLast(packet)
+            touchLock.notify()
+            return true
+        }
+    }
+
     fun stop() {
         val socketToClose: Socket?
         val netToInterrupt: Thread?
         val touchToInterrupt: Thread?
+        val controlToInterrupt: Thread?
         synchronized(stateLock) {
             running = false
             streamReady = false
@@ -73,15 +108,23 @@ class StreamSession(
             socket = null
             netToInterrupt = netThread
             touchToInterrupt = touchThread
+            controlToInterrupt = controlThread
         }
 
-        // Notify touchLock strictly after running = false and never nested under stateLock.
+        // Notify touchLock and controlLock strictly after running = false and never nested under
+        // stateLock.
         synchronized(touchLock) {
+            controlSendQueue.clear()
             touchCoalescer.clear()
             touchLock.notifyAll()
         }
+        synchronized(controlLock) {
+            controlReceiveQueue.clear()
+            controlLock.notifyAll()
+        }
 
         touchToInterrupt?.interrupt()
+        controlToInterrupt?.interrupt()
         netToInterrupt?.interrupt()
         runCatching { socketToClose?.close() }
     }
@@ -121,14 +164,17 @@ class StreamSession(
             val drain =
                 Thread({ runOutputDrainLoop(codec) }, "azahar-drain").apply { isDaemon = true }
             val touch = Thread({ runTouchLoop(output) }, "azahar-touch").apply { isDaemon = true }
+            val control = Thread(::runControlLoop, "azahar-control").apply { isDaemon = true }
             synchronized(stateLock) {
                 if (!running) return
                 outputDrainThread = drain
                 touchThread = touch
+                controlThread = control
                 streamReady = true
             }
             drain.start()
             touch.start()
+            control.start()
 
             mainHandler.post {
                 if (running) {
@@ -139,6 +185,7 @@ class StreamSession(
             var scratch = ByteArray(65_536)
             var lastPtsUs = 0L
             var hasQueuedVideoFrame = false
+            var controlTimeoutEnabled = false
 
             while (running) {
                 val size = input.readInt()
@@ -151,6 +198,20 @@ class StreamSession(
                     scratch = ByteArray(size)
                 }
                 input.readFully(scratch, 0, size)
+
+                if (ControlProtocol.isControlFrame(rawFlags)) {
+                    if (!controlTimeoutEnabled) {
+                        connectedSocket.soTimeout = CONTROL_READ_TIMEOUT_MS
+                        controlTimeoutEnabled = true
+                    }
+                    val payloadCopy = scratch.copyOf(size)
+                    enqueueControlPayload(payloadCopy)
+                    continue
+                }
+
+                if (ControlProtocol.hasUnknownVideoFlags(rawFlags)) {
+                    continue
+                }
 
                 val flags =
                     rawFlags and
@@ -190,6 +251,8 @@ class StreamSession(
             }
         } catch (_: EOFException) {
             disconnectReason = "Host closed connection"
+        } catch (_: SocketTimeoutException) {
+            disconnectReason = "Host timed out"
         } catch (e: IOException) {
             disconnectReason = e.message ?: "Connection lost"
         } catch (e: MediaCodec.CodecException) {
@@ -202,6 +265,7 @@ class StreamSession(
             val socketToClose: Socket?
             val drain: Thread?
             val touch: Thread?
+            val control: Thread?
             synchronized(stateLock) {
                 running = false
                 streamReady = false
@@ -209,12 +273,19 @@ class StreamSession(
                 socket = null
                 drain = outputDrainThread
                 touch = touchThread
+                control = controlThread
             }
             synchronized(touchLock) {
+                controlSendQueue.clear()
                 touchCoalescer.clear()
                 touchLock.notifyAll()
             }
+            synchronized(controlLock) {
+                controlReceiveQueue.clear()
+                controlLock.notifyAll()
+            }
             touch?.interrupt()
+            control?.interrupt()
             runCatching { socketToClose?.close() }
 
             if (drain != null && drain !== Thread.currentThread()) {
@@ -222,6 +293,9 @@ class StreamSession(
             }
             if (touch != null && touch !== Thread.currentThread()) {
                 runCatching { touch.join(TEARDOWN_JOIN_TIMEOUT_MS) }
+            }
+            if (control != null && control !== Thread.currentThread()) {
+                runCatching { control.join(TEARDOWN_JOIN_TIMEOUT_MS) }
             }
 
             if (codec != null) {
@@ -233,6 +307,101 @@ class StreamSession(
 
             val reason = disconnectReason
             mainHandler.post { listener.onDisconnected(this, reason) }
+        }
+    }
+
+    private fun enqueueControlPayload(payload: ByteArray) {
+        synchronized(controlLock) {
+            while (running && controlReceiveQueue.size >= MAX_CONTROL_IN_QUEUE) {
+                try {
+                    controlLock.wait()
+                } catch (_: InterruptedException) {
+                    return
+                }
+            }
+            if (!running) return
+            controlReceiveQueue.addLast(payload)
+            controlLock.notify()
+        }
+    }
+
+    private fun runControlLoop() {
+        val libraryAssembler = LibraryChunkAssembler<LibraryGame>()
+        val bitmapOpts = BitmapFactory.Options().apply { inScaled = false }
+        try {
+            while (running) {
+                val payload =
+                    synchronized(controlLock) {
+                        while (running && controlReceiveQueue.isEmpty()) {
+                            controlLock.wait()
+                        }
+                        if (!running) {
+                            null
+                        } else {
+                            val item = controlReceiveQueue.removeFirst()
+                            controlLock.notify()
+                            item
+                        }
+                    } ?: break
+
+                when (val msg = ControlProtocol.parseServerMessage(payload)) {
+                    is ServerControlMessage.State -> {
+                        mainHandler.post {
+                            if (running) {
+                                listener.onStateChanged(this, msg)
+                            }
+                        }
+                    }
+                    is ServerControlMessage.Result -> {
+                        mainHandler.post {
+                            if (running) {
+                                listener.onCommandResult(this, msg)
+                            }
+                        }
+                    }
+                    is ServerControlMessage.LibraryChunk -> {
+                        val decodedGames =
+                            ArrayList<LibraryGame>(msg.games.size).apply {
+                                for (raw in msg.games) {
+                                    val bmp =
+                                        raw.iconPngBytes?.let { bytes ->
+                                            runCatching {
+                                                    BitmapFactory.decodeByteArray(
+                                                        bytes,
+                                                        0,
+                                                        bytes.size,
+                                                        bitmapOpts,
+                                                    )
+                                                }
+                                                .getOrNull()
+                                        }
+                                    add(
+                                        LibraryGame(
+                                            id = raw.id,
+                                            title = raw.title,
+                                            favorite = raw.favorite,
+                                            playTimeSec = raw.playTimeSec,
+                                            icon = bmp,
+                                        )
+                                    )
+                                }
+                            }
+                        val completed =
+                            libraryAssembler.onChunk(msg.rev, msg.index, msg.count, decodedGames)
+                        if (completed != null) {
+                            val snapshot = LibrarySnapshot(completed.first, completed.second)
+                            mainHandler.post {
+                                if (running) {
+                                    listener.onLibraryUpdated(this, snapshot)
+                                }
+                            }
+                        }
+                    }
+                    null -> Unit
+                }
+            }
+        } catch (_: InterruptedException) {
+            // Expected during stop().
         }
     }
 
@@ -445,22 +614,37 @@ class StreamSession(
         val buf = TouchPacket.allocateBuffer()
         try {
             while (running) {
-                val event =
-                    synchronized(touchLock) {
-                        while (running && touchCoalescer.isEmpty()) {
-                            touchLock.wait()
-                        }
-                        if (!running) null else touchCoalescer.poll()
-                    } ?: break
+                var controlPacket: ByteArray? = null
+                var touchEvent: TouchEvent? = null
+                synchronized(touchLock) {
+                    while (running && controlSendQueue.isEmpty() && touchCoalescer.isEmpty()) {
+                        touchLock.wait()
+                    }
+                    if (!running) {
+                        return
+                    }
+                    if (controlSendQueue.isNotEmpty()) {
+                        controlPacket = controlSendQueue.removeFirst()
+                    } else {
+                        touchEvent = touchCoalescer.poll()
+                    }
+                }
 
-                TouchPacket.encode(event.action, event.x, event.y, buf)
-                output.write(buf.array(), 0, Protocol.TOUCH_PACKET_SIZE)
+                val packet = controlPacket
+                if (packet != null) {
+                    output.write(packet)
+                    output.flush()
+                } else {
+                    val event = touchEvent ?: continue
+                    TouchPacket.encode(event.action, event.x, event.y, buf)
+                    output.write(buf.array(), 0, Protocol.TOUCH_PACKET_SIZE)
+                }
             }
         } catch (_: InterruptedException) {
             // Expected during stop().
         } catch (e: IOException) {
             if (running) {
-                Log.w(TAG, "Touch write failed", e)
+                Log.w(TAG, "Socket write failed", e)
                 stop()
             }
         }
@@ -471,8 +655,11 @@ class StreamSession(
         const val CONNECT_ATTEMPTS = 3
         const val CONNECT_TIMEOUT_MS = 1_500
         const val CONNECT_RETRY_DELAY_MS = 300L
+        const val CONTROL_READ_TIMEOUT_MS = 15_000
         const val SOCKET_RCVBUF_BYTES = 262_144
         const val MAX_DECODER_INPUT_BYTES = 512 * 1024
+        const val MAX_CONTROL_OUT_QUEUE = 64
+        const val MAX_CONTROL_IN_QUEUE = 512
         const val DEQUEUE_INPUT_TIMEOUT_US = 50_000L
         const val DEQUEUE_OUTPUT_TIMEOUT_US = 20_000L
         const val TEARDOWN_JOIN_TIMEOUT_MS = 500L
