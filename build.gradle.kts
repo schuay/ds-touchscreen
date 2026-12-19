@@ -1,4 +1,4 @@
-// Copyright 2026 The azahar-touchscreen developers
+// Copyright 2026 The ds-touchscreen developers
 // SPDX-License-Identifier: MIT
 
 plugins {

@@ -1,7 +1,7 @@
-// Copyright 2026 The azahar-touchscreen developers
+// Copyright 2026 The ds-touchscreen developers
 // SPDX-License-Identifier: MIT
 
-package cx.linke.azahartouchscreen
+package cx.linke.dstouchscreen
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -70,7 +70,7 @@ class StreamSession(
     fun start() {
         synchronized(stateLock) {
             if (!running || netThread != null) return
-            val thread = Thread(::runNetLoop, "azahar-net").apply { isDaemon = true }
+            val thread = Thread(::runNetLoop, "ds-net").apply { isDaemon = true }
             netThread = thread
             thread.start()
         }
@@ -161,10 +161,9 @@ class StreamSession(
             codecStarted = true
             val adaptivePlaybackConfigured = setup.adaptivePlaybackConfigured
 
-            val drain =
-                Thread({ runOutputDrainLoop(codec) }, "azahar-drain").apply { isDaemon = true }
-            val touch = Thread({ runTouchLoop(output) }, "azahar-touch").apply { isDaemon = true }
-            val control = Thread(::runControlLoop, "azahar-control").apply { isDaemon = true }
+            val drain = Thread({ runOutputDrainLoop(codec) }, "ds-drain").apply { isDaemon = true }
+            val touch = Thread({ runTouchLoop(output) }, "ds-touch").apply { isDaemon = true }
+            val control = Thread(::runControlLoop, "ds-control").apply { isDaemon = true }
             synchronized(stateLock) {
                 if (!running) return
                 outputDrainThread = drain

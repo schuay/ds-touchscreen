@@ -1,7 +1,7 @@
-// Copyright 2026 The azahar-touchscreen developers
+// Copyright 2026 The ds-touchscreen developers
 // SPDX-License-Identifier: MIT
 
-package cx.linke.azahartouchscreen
+package cx.linke.dstouchscreen
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

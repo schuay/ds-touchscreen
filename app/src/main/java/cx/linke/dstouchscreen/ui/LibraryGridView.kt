@@ -1,7 +1,7 @@
-// Copyright 2026 The azahar-touchscreen developers
+// Copyright 2026 The ds-touchscreen developers
 // SPDX-License-Identifier: MIT
 
-package cx.linke.azahartouchscreen.ui
+package cx.linke.dstouchscreen.ui
 
 import android.content.Context
 import android.content.res.ColorStateList
@@ -22,10 +22,10 @@ import android.widget.GridView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import cx.linke.azahartouchscreen.ControlProtocol
-import cx.linke.azahartouchscreen.LibraryGame
-import cx.linke.azahartouchscreen.LibrarySnapshot
-import cx.linke.azahartouchscreen.R
+import cx.linke.dstouchscreen.ControlProtocol
+import cx.linke.dstouchscreen.LibraryGame
+import cx.linke.dstouchscreen.LibrarySnapshot
+import cx.linke.dstouchscreen.R
 
 class LibraryGridView
 @JvmOverloads

@@ -1,4 +1,4 @@
-// Copyright 2026 The azahar-touchscreen developers
+// Copyright 2026 The ds-touchscreen developers
 // SPDX-License-Identifier: MIT
 
 import java.io.File
@@ -17,11 +17,11 @@ fun signingProp(name: String): String? =
         ?.takeIf { it.isNotEmpty() }
 
 android {
-    namespace = "cx.linke.azahartouchscreen"
+    namespace = "cx.linke.dstouchscreen"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "cx.linke.azahartouchscreen"
+        applicationId = "cx.linke.dstouchscreen"
         minSdk = 29
         targetSdk = 35
         versionCode = 1

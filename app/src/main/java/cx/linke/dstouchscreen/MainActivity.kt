@@ -1,7 +1,7 @@
-// Copyright 2026 The azahar-touchscreen developers
+// Copyright 2026 The ds-touchscreen developers
 // SPDX-License-Identifier: MIT
 
-package cx.linke.azahartouchscreen
+package cx.linke.dstouchscreen
 
 import android.annotation.TargetApi
 import android.app.Activity
@@ -30,8 +30,8 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import cx.linke.azahartouchscreen.ui.InGameDrawerView
-import cx.linke.azahartouchscreen.ui.LibraryGridView
+import cx.linke.dstouchscreen.ui.InGameDrawerView
+import cx.linke.dstouchscreen.ui.LibraryGridView
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
 

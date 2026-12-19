@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <cx.linke.azahartouchscreen.AspectRatioSurfaceView
+    <cx.linke.dstouchscreen.AspectRatioSurfaceView
         android:id="@+id/surface_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -29,13 +29,13 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
-    <cx.linke.azahartouchscreen.ui.LibraryGridView
+    <cx.linke.dstouchscreen.ui.LibraryGridView
         android:id="@+id/library_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <cx.linke.azahartouchscreen.ui.InGameDrawerView
+    <cx.linke.dstouchscreen.ui.InGameDrawerView
         android:id="@+id/drawer_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

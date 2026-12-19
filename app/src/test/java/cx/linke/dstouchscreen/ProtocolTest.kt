@@ -1,7 +1,7 @@
-// Copyright 2026 The azahar-touchscreen developers
+// Copyright 2026 The ds-touchscreen developers
 // SPDX-License-Identifier: MIT
 
-package cx.linke.azahartouchscreen
+package cx.linke.dstouchscreen
 
 import java.net.InetAddress
 import java.nio.ByteBuffer

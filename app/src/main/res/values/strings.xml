@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Azahar Touch Screen</string>
-    <string name="searching_hosts">Searching for Azahar hosts…</string>
+    <string name="app_name">DS Touch Screen</string>
+    <string name="searching_hosts">Searching for hosts…</string>
     <string name="connect_by_ip">Connect by IP…</string>
     <string name="manual_ip_hint">192.168.1.10 or 192.168.1.10:27500</string>
     <string name="connect">Connect</string>
@@ -13,7 +13,7 @@
     <string name="back_again_to_switch">Press back again to switch host</string>
     <string name="loading_library">Loading library…</string>
     <string name="library_empty_title">No games in library</string>
-    <string name="library_empty_body">Add a game directory in Azahar on the desktop to start games from here.</string>
+    <string name="library_empty_body">Add a game directory on the desktop to start games from here.</string>
     <string name="game_count_one">1 game</string>
     <string name="game_count_many">%1$d games</string>
     <string name="back_to_game">Back to %1$s</string>

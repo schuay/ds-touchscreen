@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2026 The azahar-touchscreen developers
+# Copyright 2026 The ds-touchscreen developers
 # SPDX-License-Identifier: MIT
 
 """Add or check the MIT SPDX header on tracked source files.
@@ -18,8 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-SLASH_HEADER = "// Copyright 2026 The azahar-touchscreen developers\n// SPDX-License-Identifier: MIT\n"
-HASH_HEADER = "# Copyright 2026 The azahar-touchscreen developers\n# SPDX-License-Identifier: MIT\n"
+SLASH_HEADER = "// Copyright 2026 The ds-touchscreen developers\n// SPDX-License-Identifier: MIT\n"
+HASH_HEADER = "# Copyright 2026 The ds-touchscreen developers\n# SPDX-License-Identifier: MIT\n"
 
 SLASH_SUFFIXES = {".kt", ".kts"}
 HASH_SUFFIXES = {".py", ".sh"}

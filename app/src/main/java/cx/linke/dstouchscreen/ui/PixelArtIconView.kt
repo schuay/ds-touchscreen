@@ -1,7 +1,7 @@
-// Copyright 2026 The azahar-touchscreen developers
+// Copyright 2026 The ds-touchscreen developers
 // SPDX-License-Identifier: MIT
 
-package cx.linke.azahartouchscreen.ui
+package cx.linke.dstouchscreen.ui
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -13,7 +13,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
-import cx.linke.azahartouchscreen.ControlProtocol
+import cx.linke.dstouchscreen.ControlProtocol
 
 class PixelArtIconView
 @JvmOverloads
