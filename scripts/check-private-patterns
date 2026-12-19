@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 The azahar-viewer developers
+# Copyright 2026 The azahar-touchscreen developers
 # SPDX-License-Identifier: MIT
 
 # Apply checkout-private policy without storing its expressions in the repo.

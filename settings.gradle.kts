@@ -1,4 +1,4 @@
-// Copyright 2026 The azahar-viewer developers
+// Copyright 2026 The azahar-touchscreen developers
 // SPDX-License-Identifier: MIT
 
 pluginManagement {
@@ -18,6 +18,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AzaharViewer"
+rootProject.name = "azahar-touchscreen"
 
 include(":app")

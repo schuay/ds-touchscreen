@@ -1,6 +1,6 @@
-# Azahar Viewer
+# Azahar Touch Screen
 
-Minimal, clean-sheet Android second-screen viewer for desktop [Azahar](https://azahar-emu.org/).
+Minimal, clean-sheet Android wireless Touch Screen for desktop [Azahar](https://azahar-emu.org/).
 
 ## Features
 
@@ -15,10 +15,10 @@ Minimal, clean-sheet Android second-screen viewer for desktop [Azahar](https://a
 100% compatible with desktop Azahar's second-screen streaming protocol:
 
 - **Discovery:** mDNS `_azahar._tcp.`, default port `27500`, instance name `Azahar-<hostname>`.
-- **Desktop → Viewer:** Repeated big-endian frames:
+- **Desktop → Device:** Repeated big-endian frames:
   `u32 size (1..4_000_000) | u32 flags (1=keyframe, 2=codec_config) | u8 payload[size]`.
   Zero bytes are sent while emulation is paused.
-- **Viewer → Desktop:** Fixed 9-byte big-endian touch packets:
+- **Device → Desktop:** Fixed 9-byte big-endian touch packets:
   `u8 action (0=down, 1=move, 2=up) | f32 norm_x | f32 norm_y`.
 
 ## Building & Testing
@@ -55,7 +55,7 @@ To publish to a personal F-Droid repository:
 
 ```bash
 cp app/build/outputs/apk/release/app-release.apk \
-   /path/to/fdroid/repo/cx.linke.azaharviewer_<versionCode>.apk
+   /path/to/fdroid/repo/cx.linke.azahartouchscreen_<versionCode>.apk
 cd /path/to/fdroid && fdroid update && fdroid deploy -v
 ```
 

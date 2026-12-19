@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright 2026 The azahar-viewer developers
+# Copyright 2026 The azahar-touchscreen developers
 # SPDX-License-Identifier: MIT
 
 # Check staged files fast and offline-friendly before committing.

@@ -1,7 +1,7 @@
-// Copyright 2026 The azahar-viewer developers
+// Copyright 2026 The azahar-touchscreen developers
 // SPDX-License-Identifier: MIT
 
-package cx.linke.azaharviewer
+package cx.linke.azahartouchscreen
 
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
@@ -40,7 +40,7 @@ class HostDiscovery(context: Context, private val listener: Listener) {
     private val nsdManager = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val multicastLock: WifiManager.MulticastLock? =
         (appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
-            ?.createMulticastLock("azahar-viewer-mdns")
+            ?.createMulticastLock("azahar-touchscreen-mdns")
             ?.apply { setReferenceCounted(false) }
 
     private val services = LinkedHashMap<String, NsdServiceInfo>()

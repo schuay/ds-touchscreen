@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Azahar Viewer</string>
+    <string name="app_name">Azahar Touch Screen</string>
     <string name="searching_hosts">Searching for Azahar hosts…</string>
     <string name="connect_by_ip">Connect by IP…</string>
     <string name="manual_ip_hint">192.168.1.10 or 192.168.1.10:27500</string>

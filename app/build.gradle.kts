@@ -1,4 +1,4 @@
-// Copyright 2026 The azahar-viewer developers
+// Copyright 2026 The azahar-touchscreen developers
 // SPDX-License-Identifier: MIT
 
 import java.io.File
@@ -17,11 +17,11 @@ fun signingProp(name: String): String? =
         ?.takeIf { it.isNotEmpty() }
 
 android {
-    namespace = "cx.linke.azaharviewer"
+    namespace = "cx.linke.azahartouchscreen"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "cx.linke.azaharviewer"
+        applicationId = "cx.linke.azahartouchscreen"
         minSdk = 29
         targetSdk = 35
         versionCode = 1

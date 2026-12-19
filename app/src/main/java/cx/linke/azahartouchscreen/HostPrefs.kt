@@ -1,7 +1,7 @@
-// Copyright 2026 The azahar-viewer developers
+// Copyright 2026 The azahar-touchscreen developers
 // SPDX-License-Identifier: MIT
 
-package cx.linke.azaharviewer
+package cx.linke.azahartouchscreen
 
 import android.content.Context
 
@@ -32,7 +32,7 @@ class HostPrefs(context: Context) {
     }
 
     private companion object {
-        const val PREFS_NAME = "azahar_viewer_prefs"
+        const val PREFS_NAME = "azahar_touchscreen_prefs"
         const val KEY_HOST_NAME = "last_host_name"
         const val KEY_HOST_ADDR = "last_host_addr"
         const val KEY_HOST_PORT = "last_host_port"
