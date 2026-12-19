@@ -136,6 +136,13 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         activePointerId = MotionEvent.INVALID_POINTER_ID
     }
 
+    fun cancelActiveTouch() {
+        if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+            onTouchInput?.invoke(Protocol.ACTION_UP, 0f, 0f)
+        }
+    }
+
     private companion object {
         const val ASPECT_WIDTH = 4f
         const val ASPECT_HEIGHT = 3f

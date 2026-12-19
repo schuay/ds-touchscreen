@@ -6,6 +6,7 @@ package cx.linke.azahartouchscreen
 import android.annotation.TargetApi
 import android.app.Activity
 import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.Bundle
@@ -23,13 +24,30 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import cx.linke.azahartouchscreen.ui.InGameDrawerView
+import cx.linke.azahartouchscreen.ui.LibraryGridView
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
+
+    private enum class CommandKind {
+        BOOT,
+        SET_PAUSED,
+        SAVE_STATE,
+        LOAD_STATE,
+    }
+
+    private data class PendingCommand(
+        val id: Long,
+        val kind: CommandKind,
+        val bootTitle: String? = null,
+        val timeoutRunnable: Runnable,
+    )
 
     private sealed interface UiState {
         data class Picker(val errorMessage: String? = null) : UiState
@@ -40,7 +58,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             val discoverForDhcp: Boolean,
         ) : UiState
 
-        data class Streaming(val host: HostEndpoint) : UiState
+        data class Streaming(
+            val host: HostEndpoint,
+            val serverState: ServerControlMessage.State? = null,
+            val library: LibrarySnapshot? = null,
+            val browsing: Boolean = false,
+            val drawerOpen: Boolean = false,
+            val pendingCommands: Map<Long, PendingCommand> = emptyMap(),
+        ) : UiState
 
         data class Reconnecting(val host: HostEndpoint) : UiState
     }
@@ -51,6 +76,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var discovery: HostDiscovery
 
     private lateinit var surfaceView: AspectRatioSurfaceView
+    private lateinit var noVideoNotice: TextView
+    private lateinit var libraryView: LibraryGridView
+    private lateinit var drawerView: InGameDrawerView
     private lateinit var overlayRoot: View
     private lateinit var pickerSection: LinearLayout
     private lateinit var pickerError: TextView
@@ -62,6 +90,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var statusSection: LinearLayout
     private lateinit var statusMessage: TextView
     private lateinit var statusActionButton: Button
+    private lateinit var pillContainer: FrameLayout
+    private lateinit var resultPill: TextView
 
     private var uiState: UiState = UiState.Picker()
     private var isStarted: Boolean = false
@@ -73,11 +103,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var reconnectDelayMs: Long = INITIAL_RECONNECT_DELAY_MS
     private var dhcpResolveAttempted: Boolean = false
     private var lastBackPressMs: Long = 0L
+    private var nextCommandId: Long = 1L
 
     private var backCallback: Any? = null
     private var backCallbackRegistered: Boolean = false
 
     private val reconnectRunnable = Runnable { maybeStartSession() }
+    private val hidePillRunnable = Runnable { resultPill.visibility = View.GONE }
 
     private val discoveryListener =
         object : HostDiscovery.Listener {
@@ -108,7 +140,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 prefs.saveLastHost(session.endpoint)
                 reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
                 stopDiscovery()
-                uiState = UiState.Streaming(session.endpoint)
+                cancelPendingCommandTimeouts()
+                uiState = UiState.Streaming(host = session.endpoint)
                 applyStateChrome()
                 renderUi()
             }
@@ -117,6 +150,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 if (session !== activeSession || isFinishing || isDestroyed) return
                 activeSession = null
                 surfaceView.resetTouch()
+                cancelPendingCommandTimeouts()
+                hideResultPill()
 
                 when (val current = uiState) {
                     is UiState.Connecting -> {
@@ -130,6 +165,44 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     }
                     is UiState.Picker -> Unit
                 }
+            }
+
+            override fun onStateChanged(session: StreamSession, state: ServerControlMessage.State) {
+                if (session !== activeSession || isFinishing || isDestroyed) return
+                val current = uiState as? UiState.Streaming ?: return
+                val nextBrowsing =
+                    if (state.state == EmulationState.IDLE) false else current.browsing
+                val nextDrawerOpen =
+                    if (state.state == EmulationState.IDLE || nextBrowsing) {
+                        false
+                    } else {
+                        current.drawerOpen
+                    }
+                if (state.state == EmulationState.IDLE || nextBrowsing || nextDrawerOpen) {
+                    surfaceView.cancelActiveTouch()
+                }
+                uiState =
+                    current.copy(
+                        serverState = state,
+                        browsing = nextBrowsing,
+                        drawerOpen = nextDrawerOpen,
+                    )
+                renderUi()
+            }
+
+            override fun onLibraryUpdated(session: StreamSession, snapshot: LibrarySnapshot) {
+                if (session !== activeSession || isFinishing || isDestroyed) return
+                val current = uiState as? UiState.Streaming ?: return
+                uiState = current.copy(library = snapshot)
+                renderUi()
+            }
+
+            override fun onCommandResult(
+                session: StreamSession,
+                result: ServerControlMessage.Result,
+            ) {
+                if (session !== activeSession || isFinishing || isDestroyed) return
+                resolveCommandResult(result)
             }
         }
 
@@ -145,6 +218,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         discovery = HostDiscovery(this, discoveryListener)
 
         surfaceView = findViewById(R.id.surface_view)
+        noVideoNotice = findViewById(R.id.no_video_notice)
+        libraryView = findViewById(R.id.library_view)
+        drawerView = findViewById(R.id.drawer_view)
         overlayRoot = findViewById(R.id.overlay_root)
         pickerSection = findViewById(R.id.picker_section)
         pickerError = findViewById(R.id.picker_error)
@@ -156,6 +232,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         statusSection = findViewById(R.id.status_section)
         statusMessage = findViewById(R.id.status_message)
         statusActionButton = findViewById(R.id.status_action_button)
+        pillContainer = findViewById(R.id.pill_container)
+        resultPill = findViewById(R.id.result_pill)
 
         setupWindowInsets()
         setupViews()
@@ -182,6 +260,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         discovery.stop()
+        cancelPendingCommandTimeouts()
+        hideResultPill()
         stopCurrentSession(await = false)
         unregisterBackCallback()
         super.onDestroy()
@@ -226,35 +306,96 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun setupWindowInsets() {
-        overlayRoot.setOnApplyWindowInsetsListener { view, windowInsets ->
+        val density = resources.displayMetrics.density
+        val basePillPad = (12f * density).toInt()
+        window.decorView.setOnApplyWindowInsetsListener { _, windowInsets ->
+            val left: Int
+            val top: Int
+            val right: Int
+            val bottom: Int
+            val imeBottom: Int
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val insets =
+                val safe =
                     windowInsets.getInsets(
-                        WindowInsets.Type.displayCutout() or
-                            WindowInsets.Type.systemBars() or
-                            WindowInsets.Type.ime()
+                        WindowInsets.Type.displayCutout() or WindowInsets.Type.systemBars()
                     )
-                view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+                val ime = windowInsets.getInsets(WindowInsets.Type.ime())
+                left = safe.left
+                top = safe.top
+                right = safe.right
+                bottom = safe.bottom
+                imeBottom = maxOf(safe.bottom, ime.bottom)
             } else {
                 @Suppress("DEPRECATION") val sysLeft = windowInsets.systemWindowInsetLeft
                 @Suppress("DEPRECATION") val sysTop = windowInsets.systemWindowInsetTop
                 @Suppress("DEPRECATION") val sysRight = windowInsets.systemWindowInsetRight
                 @Suppress("DEPRECATION") val sysBottom = windowInsets.systemWindowInsetBottom
                 val cutout = windowInsets.displayCutout
-                view.setPadding(
-                    maxOf(sysLeft, cutout?.safeInsetLeft ?: 0),
-                    maxOf(sysTop, cutout?.safeInsetTop ?: 0),
-                    maxOf(sysRight, cutout?.safeInsetRight ?: 0),
-                    maxOf(sysBottom, cutout?.safeInsetBottom ?: 0),
-                )
+                left = maxOf(sysLeft, cutout?.safeInsetLeft ?: 0)
+                top = maxOf(sysTop, cutout?.safeInsetTop ?: 0)
+                right = maxOf(sysRight, cutout?.safeInsetRight ?: 0)
+                bottom = cutout?.safeInsetBottom ?: 0
+                imeBottom = maxOf(sysBottom, bottom)
             }
+
+            overlayRoot.setPadding(left, top, right, imeBottom)
+            libraryView.setPadding(left, top, right, bottom)
+            drawerView.setPadding(left, top, right, bottom)
+            pillContainer.setPadding(
+                left + basePillPad,
+                top + basePillPad,
+                right + basePillPad,
+                basePillPad,
+            )
             windowInsets
         }
     }
 
     private fun setupViews() {
         surfaceView.holder.addCallback(this)
-        surfaceView.onTouchInput = { action, x, y -> activeSession?.sendTouch(action, x, y) }
+        surfaceView.onTouchInput = { action, x, y ->
+            if (action == Protocol.ACTION_UP || isGameTouchActive()) {
+                activeSession?.sendTouch(action, x, y)
+            }
+        }
+
+        libraryView.onGameSelected = { game -> handleLibraryGameTap(game) }
+        libraryView.onReturnToGame = {
+            val current = uiState as? UiState.Streaming
+            if (current != null && current.browsing) {
+                uiState = current.copy(browsing = false)
+                renderUi()
+            }
+        }
+        libraryView.onSwitchHost = { cancelAndReturnToPicker() }
+
+        drawerView.onDismiss = {
+            val current = uiState as? UiState.Streaming
+            if (current != null && current.drawerOpen) {
+                uiState = current.copy(drawerOpen = false)
+                renderUi()
+            }
+        }
+        drawerView.onTogglePause = { wantPaused ->
+            dispatchCommand(CommandKind.SET_PAUSED) { id ->
+                ClientCommand.SetPaused(id = id, paused = wantPaused)
+            }
+        }
+        drawerView.onSaveState = {
+            dispatchCommand(CommandKind.SAVE_STATE) { id -> ClientCommand.SaveState(id = id) }
+        }
+        drawerView.onLoadState = {
+            dispatchCommand(CommandKind.LOAD_STATE) { id -> ClientCommand.LoadState(id = id) }
+        }
+        drawerView.onSwitchGame = {
+            val current = uiState as? UiState.Streaming
+            if (current != null) {
+                surfaceView.cancelActiveTouch()
+                uiState = current.copy(browsing = true, drawerOpen = false)
+                renderUi()
+            }
+        }
+        drawerView.onSwitchHost = { cancelAndReturnToPicker() }
 
         val lastManualIp = prefs.loadLastManualIp()
         if (lastManualIp.isNotEmpty()) {
@@ -283,7 +424,161 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         statusActionButton.setOnClickListener { cancelAndReturnToPicker() }
     }
 
+    private fun isGameTouchActive(): Boolean {
+        val current = uiState as? UiState.Streaming ?: return false
+        val serverState = current.serverState ?: return true
+        return serverState.state != EmulationState.IDLE && !current.browsing && !current.drawerOpen
+    }
+
+    private fun handleLibraryGameTap(game: LibraryGame) {
+        val current = uiState as? UiState.Streaming ?: return
+        val library = current.library ?: return
+        val serverState = current.serverState ?: return
+        if (current.pendingCommands.values.any { it.kind == CommandKind.BOOT }) return
+
+        val isActiveGame =
+            serverState.state != EmulationState.IDLE &&
+                serverState.libraryRev == library.rev &&
+                serverState.gameId == game.id
+        if (isActiveGame) {
+            uiState = current.copy(browsing = false)
+            renderUi()
+            return
+        }
+
+        dispatchCommand(CommandKind.BOOT, bootTitle = game.title) { id ->
+            ClientCommand.Boot(id = id, rev = library.rev, game = game.id)
+        }
+    }
+
+    private fun dispatchCommand(
+        kind: CommandKind,
+        bootTitle: String? = null,
+        build: (Long) -> ClientCommand,
+    ) {
+        val current = uiState as? UiState.Streaming ?: return
+        val session = activeSession ?: return
+        val serverState = current.serverState ?: return
+
+        val alreadyBusy =
+            when (kind) {
+                CommandKind.BOOT ->
+                    current.pendingCommands.values.any { it.kind == CommandKind.BOOT }
+                CommandKind.SET_PAUSED ->
+                    current.pendingCommands.values.any { it.kind == CommandKind.SET_PAUSED }
+                CommandKind.SAVE_STATE,
+                CommandKind.LOAD_STATE ->
+                    current.pendingCommands.values.any {
+                        it.kind == CommandKind.SAVE_STATE || it.kind == CommandKind.LOAD_STATE
+                    }
+            }
+        if (alreadyBusy) return
+
+        val cmdId = nextCommandId++
+        val command = build(cmdId)
+        val requiredCap = ControlProtocol.requiredCapability(command)
+        if (requiredCap !in serverState.capabilities) return
+
+        val timeoutRunnable = Runnable {
+            if (session === activeSession && !isFinishing && !isDestroyed) {
+                resolveCommandResult(
+                    ServerControlMessage.Result(
+                        id = cmdId,
+                        ok = false,
+                        message = getString(R.string.command_no_response),
+                    )
+                )
+            }
+        }
+
+        if (!session.sendCommand(command)) {
+            return
+        }
+
+        val entry =
+            PendingCommand(
+                id = cmdId,
+                kind = kind,
+                bootTitle = bootTitle,
+                timeoutRunnable = timeoutRunnable,
+            )
+        uiState = current.copy(pendingCommands = current.pendingCommands + (cmdId to entry))
+        mainHandler.postDelayed(timeoutRunnable, COMMAND_TIMEOUT_MS)
+        renderUi()
+    }
+
+    private fun resolveCommandResult(result: ServerControlMessage.Result) {
+        val current = uiState as? UiState.Streaming ?: return
+        val pending = current.pendingCommands[result.id] ?: return
+        mainHandler.removeCallbacks(pending.timeoutRunnable)
+        val remaining = current.pendingCommands - result.id
+
+        var nextBrowsing = current.browsing
+        var nextDrawerOpen = current.drawerOpen
+        when (pending.kind) {
+            CommandKind.BOOT -> {
+                if (result.ok) {
+                    nextBrowsing = false
+                    nextDrawerOpen = false
+                }
+            }
+            CommandKind.LOAD_STATE -> {
+                if (result.ok) {
+                    nextDrawerOpen = false
+                }
+            }
+            CommandKind.SET_PAUSED,
+            CommandKind.SAVE_STATE -> Unit
+        }
+
+        uiState =
+            current.copy(
+                browsing = nextBrowsing,
+                drawerOpen = nextDrawerOpen,
+                pendingCommands = remaining,
+            )
+
+        if (result.message.isNotBlank()) {
+            showResultPill(result.message, ok = result.ok)
+        } else if (!result.ok) {
+            showResultPill(getString(R.string.command_no_response), ok = false)
+        }
+        renderUi()
+    }
+
+    private fun cancelPendingCommandTimeouts() {
+        val current = uiState as? UiState.Streaming ?: return
+        for (pending in current.pendingCommands.values) {
+            mainHandler.removeCallbacks(pending.timeoutRunnable)
+        }
+    }
+
+    private fun showResultPill(message: String, ok: Boolean) {
+        mainHandler.removeCallbacks(hidePillRunnable)
+        val density = resources.displayMetrics.density
+        val borderColor = if (ok) 0xFF38D399.toInt() else 0xFFFF7B7B.toInt()
+        resultPill.background =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f * density
+                setColor(0xF2161920.toInt())
+                setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
+            }
+        resultPill.text = message
+        resultPill.visibility = View.VISIBLE
+        mainHandler.postDelayed(hidePillRunnable, RESULT_PILL_DURATION_MS)
+    }
+
+    private fun hideResultPill() {
+        mainHandler.removeCallbacks(hidePillRunnable)
+        if (::resultPill.isInitialized) {
+            resultPill.visibility = View.GONE
+        }
+    }
+
     private fun enterPicker(errorMessage: String? = null) {
+        cancelPendingCommandTimeouts()
+        hideResultPill()
         uiState = UiState.Picker(errorMessage = errorMessage)
         reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
         lastBackPressMs = 0L
@@ -297,6 +592,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun enterConnecting(endpoint: HostEndpoint, discoverForDhcp: Boolean) {
         val leavingPicker = uiState is UiState.Picker
+        cancelPendingCommandTimeouts()
+        hideResultPill()
         reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
         lastBackPressMs = 0L
         uiState =
@@ -320,6 +617,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun enterResolvingService(service: NsdServiceInfo) {
         val leavingPicker = uiState is UiState.Picker
+        cancelPendingCommandTimeouts()
+        hideResultPill()
         reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
         lastBackPressMs = 0L
         val label =
@@ -353,6 +652,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun enterReconnecting(host: HostEndpoint) {
+        cancelPendingCommandTimeouts()
+        hideResultPill()
         uiState = UiState.Reconnecting(host)
         reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
         lastBackPressMs = 0L
@@ -382,6 +683,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun cancelAndReturnToPicker() {
         discovery.cancelResolve()
+        cancelPendingCommandTimeouts()
+        hideResultPill()
         stopCurrentSession(await = false)
         resumeHost = null
         enterPicker()
@@ -401,6 +704,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun stopCurrentSession(await: Boolean) {
         mainHandler.removeCallbacks(reconnectRunnable)
+        cancelPendingCommandTimeouts()
         surfaceView.resetTouch()
         val old = activeSession
         activeSession = null
@@ -436,6 +740,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
 
         stopDiscovery()
+        hideResultPill()
         stopCurrentSession(await = awaitSurface)
         setKeepScreenOn(false)
     }
@@ -470,6 +775,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
             is UiState.Streaming -> {
                 applyStateChrome()
+                renderUi()
             }
         }
     }
@@ -552,6 +858,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 overlayRoot.visibility = View.VISIBLE
                 pickerSection.visibility = View.VISIBLE
                 statusSection.visibility = View.GONE
+                libraryView.visibility = View.GONE
+                drawerView.visibility = View.GONE
+                noVideoNotice.visibility = View.GONE
                 if (current.errorMessage.isNullOrBlank()) {
                     pickerError.visibility = View.GONE
                 } else {
@@ -563,19 +872,85 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 overlayRoot.visibility = View.VISIBLE
                 pickerSection.visibility = View.GONE
                 statusSection.visibility = View.VISIBLE
+                libraryView.visibility = View.GONE
+                drawerView.visibility = View.GONE
+                noVideoNotice.visibility = View.GONE
                 statusMessage.text = getString(R.string.connecting_to, current.displayName)
                 statusActionButton.text = getString(R.string.cancel)
             }
             is UiState.Streaming -> {
                 overlayRoot.visibility = View.GONE
+                renderStreamingUi(current)
             }
             is UiState.Reconnecting -> {
                 overlayRoot.visibility = View.VISIBLE
                 pickerSection.visibility = View.GONE
                 statusSection.visibility = View.VISIBLE
+                libraryView.visibility = View.GONE
+                drawerView.visibility = View.GONE
+                noVideoNotice.visibility = View.GONE
                 statusMessage.text = getString(R.string.reconnecting_to, current.host.displayName)
                 statusActionButton.text = getString(R.string.switch_host)
             }
+        }
+    }
+
+    private fun renderStreamingUi(current: UiState.Streaming) {
+        val serverState = current.serverState
+        if (serverState == null) {
+            // Legacy/melonDS host without control messages: pure game surface.
+            libraryView.visibility = View.GONE
+            drawerView.visibility = View.GONE
+            noVideoNotice.visibility = View.GONE
+            return
+        }
+
+        val showLibrary = serverState.state == EmulationState.IDLE || current.browsing
+        if (showLibrary) {
+            val activeGameId =
+                if (
+                    serverState.state != EmulationState.IDLE &&
+                        current.library != null &&
+                        serverState.libraryRev == current.library.rev &&
+                        serverState.gameId >= 0
+                ) {
+                    serverState.gameId
+                } else {
+                    -1
+                }
+            val runningTitle =
+                if (serverState.state != EmulationState.IDLE) serverState.title else null
+            val bootingTitle =
+                current.pendingCommands.values
+                    .firstOrNull { it.kind == CommandKind.BOOT }
+                    ?.bootTitle
+            libraryView.bind(
+                hostName = current.host.displayName,
+                snapshot = current.library,
+                runningTitle = runningTitle,
+                activeGameId = activeGameId,
+                bootingTitle = bootingTitle,
+            )
+            libraryView.visibility = View.VISIBLE
+            drawerView.visibility = View.GONE
+            noVideoNotice.visibility = View.GONE
+            return
+        }
+
+        libraryView.visibility = View.GONE
+        noVideoNotice.visibility = if (serverState.video) View.GONE else View.VISIBLE
+
+        if (current.drawerOpen) {
+            val pendingKinds = current.pendingCommands.values.map { it.kind }
+            drawerView.bind(
+                state = serverState,
+                pausePending = CommandKind.SET_PAUSED in pendingKinds,
+                savePending = CommandKind.SAVE_STATE in pendingKinds,
+                loadPending = CommandKind.LOAD_STATE in pendingKinds,
+            )
+            drawerView.visibility = View.VISIBLE
+        } else {
+            drawerView.visibility = View.GONE
         }
     }
 
@@ -653,17 +1028,38 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun handleBackAction() {
-        when (uiState) {
+        when (val current = uiState) {
             is UiState.Connecting,
             is UiState.Reconnecting -> cancelAndReturnToPicker()
             is UiState.Streaming -> {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastBackPressMs <= DOUBLE_BACK_WINDOW_MS) {
-                    lastBackPressMs = 0L
-                    cancelAndReturnToPicker()
-                } else {
-                    lastBackPressMs = now
-                    Toast.makeText(this, R.string.back_again_to_switch, Toast.LENGTH_SHORT).show()
+                val serverState = current.serverState
+                when {
+                    serverState == null -> {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastBackPressMs <= DOUBLE_BACK_WINDOW_MS) {
+                            lastBackPressMs = 0L
+                            cancelAndReturnToPicker()
+                        } else {
+                            lastBackPressMs = now
+                            Toast.makeText(this, R.string.back_again_to_switch, Toast.LENGTH_SHORT)
+                                .show()
+                        }
+                    }
+                    serverState.state == EmulationState.IDLE -> {
+                        cancelAndReturnToPicker()
+                    }
+                    current.browsing -> {
+                        uiState = current.copy(browsing = false)
+                        renderUi()
+                    }
+                    else -> {
+                        val opening = !current.drawerOpen
+                        if (opening) {
+                            surfaceView.cancelActiveTouch()
+                        }
+                        uiState = current.copy(drawerOpen = opening)
+                        renderUi()
+                    }
                 }
             }
             is UiState.Picker -> Unit
@@ -714,5 +1110,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         const val MAX_RECONNECT_DELAY_MS = 2_000L
         const val DOUBLE_BACK_WINDOW_MS = 1_500L
         const val SURFACE_AWAIT_TIMEOUT_MS = 500L
+        const val COMMAND_TIMEOUT_MS = 15_000L
+        const val RESULT_PILL_DURATION_MS = 1_800L
     }
 }
