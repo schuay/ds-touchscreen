@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Copyright 2026 The azahar-viewer developers
+# SPDX-License-Identifier: MIT
+
+# Check staged files fast and offline-friendly before committing.
+set -euo pipefail
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+mapfile -d '' -t staged_files < <(
+  git diff --cached --name-only --diff-filter=ACM -z
+)
+
+if ((${#staged_files[@]})); then
+  python3 scripts/add-license-headers.py --check --files "${staged_files[@]}"
+fi
+
+staged_kt=()
+for path in "${staged_files[@]}"; do
+  if [[ $path == *.kt || $path == *.kts ]]; then
+    staged_kt+=("$path")
+  fi
+done
+
+if ((${#staged_kt[@]})) && grep -q 'spotless' build.gradle.kts 2>/dev/null; then
+  gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+  if [[ -x ./gradlew && -d "$gradle_home/wrapper/dists" ]]; then
+    ./gradlew --offline --quiet spotlessCheck
+  fi
+fi
+
+# Prose stays out of this repository except the README.
+markdown_allowed=(README.md)
+mapfile -d '' -t staged_new < <(
+  git diff --cached --name-only --diff-filter=ACR -z
+)
+markdown_rejected=()
+for path in "${staged_new[@]}"; do
+  lower=${path,,}
+  [[ $lower == *.md || $lower == *.markdown || $lower == *.mdx ]] || continue
+  allowed=0
+  for ok in "${markdown_allowed[@]}"; do
+    [[ $path == "$ok" ]] && allowed=1
+  done
+  ((allowed)) || markdown_rejected+=("$path")
+done
+if ((${#markdown_rejected[@]})); then
+  echo "markdown outside the allowlist (${markdown_allowed[*]}):" >&2
+  printf '  %s\n' "${markdown_rejected[@]}" >&2
+  echo "keep docs out of the public repo; edit markdown_allowed in" \
+    "scripts/pre-commit for a deliberate exception" >&2
+  exit 1
+fi
+
+scripts/check-private-patterns staged

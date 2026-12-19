@@ -1,0 +1,75 @@
+// Copyright 2026 The azahar-viewer developers
+// SPDX-License-Identifier: MIT
+
+import java.io.File
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+fun signingProp(name: String): String? =
+    providers
+        .gradleProperty(name)
+        .orElse(providers.environmentVariable(name))
+        .orNull
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+
+android {
+    namespace = "cx.linke.azaharviewer"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "cx.linke.azaharviewer"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    val keystorePath = signingProp("SIGNING_KEYSTORE")
+    val keyAliasName = signingProp("SIGNING_KEY_ALIAS")
+    val passwordFilePath = signingProp("SIGNING_PASSWORD_FILE")
+    val hasReleaseSigning = keystorePath != null && keyAliasName != null && passwordFilePath != null
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                val passwordFile = File(passwordFilePath!!)
+                require(passwordFile.isFile) {
+                    "SIGNING_PASSWORD_FILE does not exist: $passwordFilePath"
+                }
+                val password = passwordFile.readText().trim()
+                storeFile = File(keystorePath!!)
+                storePassword = password
+                keyAlias = keyAliasName
+                keyPassword = password
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig =
+                signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions { jvmTarget = "17" }
+
+    lint { abortOnError = true }
+}
+
+dependencies { testImplementation("junit:junit:4.13.2") }
