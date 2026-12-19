@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Azahar Viewer</string>
+    <string name="searching_hosts">Searching for Azahar hosts…</string>
+    <string name="connect_by_ip">Connect by IP…</string>
+    <string name="manual_ip_hint">192.168.1.10 or 192.168.1.10:27500</string>
+    <string name="connect">Connect</string>
+    <string name="cancel">Cancel</string>
+    <string name="switch_host">Switch host</string>
+    <string name="connecting_to">Connecting to %1$s…</string>
+    <string name="reconnecting_to">Reconnecting to %1$s…</string>
+    <string name="error_invalid_ip">Enter a valid IPv4 address (optional :port 1–65535)</string>
+    <string name="back_again_to_switch">Press back again to switch host</string>
+</resources>
