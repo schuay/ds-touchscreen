@@ -12,11 +12,16 @@ object Protocol {
     const val DEFAULT_PORT = 27500
     const val MAX_FRAME_SIZE = 4_000_000
 
+    const val FLAG_VIDEO_MASK = 0x3
+    const val FLAG_CONTROL = 0x100
+
     const val ACTION_DOWN = 0
     const val ACTION_MOVE = 1
     const val ACTION_UP = 2
+    const val ACTION_CONTROL = 10
 
     const val TOUCH_PACKET_SIZE = 9
+    const val MAX_CONTROL_BYTES = 65_536
 }
 
 data class HostEndpoint(val name: String, val host: String, val port: Int) {
