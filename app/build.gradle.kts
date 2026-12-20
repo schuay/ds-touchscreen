@@ -24,7 +24,7 @@ android {
         applicationId = "cx.linke.dstouchscreen"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
+        versionCode = providers.gradleProperty("buildNumber").orNull?.toInt() ?: 1
         versionName = "1.0.0"
     }
 
