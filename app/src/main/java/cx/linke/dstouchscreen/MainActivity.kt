@@ -1017,37 +1017,58 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun renderHostList(services: List<NsdServiceInfo>) {
         hostListContainer.removeAllViews()
-        val density = resources.displayMetrics.density
-        val rowHeight = (48f * density).toInt()
-        val padH = (14f * density).toInt()
-        val marginBottom = (8f * density).toInt()
+
+        // The last host stays reachable when discovery does not find it, e.g. a host entered by
+        // IP. A discovered service of the same name replaces it: that one resolves the current
+        // address and port.
+        val lastHost = prefs.loadLastHost()
+        if (lastHost != null && services.none { it.serviceName == lastHost.name }) {
+            val address = "${lastHost.host}:${lastHost.port}"
+            val description =
+                if (lastHost.name == lastHost.host) {
+                    address
+                } else {
+                    "${lastHost.displayName} ($address)"
+                }
+            addHostRow(getString(R.string.last_host, description)) {
+                enterConnecting(lastHost, discoverForDhcp = true)
+            }
+        }
 
         for (service in services) {
             val label =
                 service.serviceName.removePrefix(Protocol.SERVICE_NAME_PREFIX).ifEmpty {
                     service.serviceName
                 }
-            val row =
-                TextView(this).apply {
-                    text = label
-                    setTextColor(0xFFF2F4F8.toInt())
-                    textSize = 15f
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(padH, 0, padH, 0)
-                    minHeight = rowHeight
-                    setBackgroundResource(R.drawable.bg_host_row)
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { enterResolvingService(service) }
-                }
-            val lp =
-                LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    )
-                    .apply { bottomMargin = marginBottom }
-            hostListContainer.addView(row, lp)
+            addHostRow(label) { enterResolvingService(service) }
         }
+    }
+
+    private fun addHostRow(label: String, onClick: () -> Unit) {
+        val density = resources.displayMetrics.density
+        val rowHeight = (48f * density).toInt()
+        val padH = (14f * density).toInt()
+        val marginBottom = (8f * density).toInt()
+        val row =
+            TextView(this).apply {
+                text = label
+                setTextColor(0xFFF2F4F8.toInt())
+                textSize = 15f
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(padH, 0, padH, 0)
+                minHeight = rowHeight
+                setBackgroundResource(R.drawable.bg_host_row)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+        val lp =
+            LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+                .apply { bottomMargin = marginBottom }
+        hostListContainer.addView(row, lp)
     }
 
     private fun applyStateChrome() {

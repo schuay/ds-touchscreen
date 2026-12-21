@@ -7,6 +7,7 @@
     <string name="connect">Connect</string>
     <string name="cancel">Cancel</string>
     <string name="switch_host">Switch Host</string>
+    <string name="last_host">Last host: %1$s</string>
     <string name="connecting_to">Connecting to %1$s…</string>
     <string name="reconnecting_to">Reconnecting to %1$s…</string>
     <string name="error_invalid_ip">Enter a valid IPv4 address (optional :port 1–65535)</string>
