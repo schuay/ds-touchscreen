@@ -34,11 +34,14 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 
     var onGameSelected: ((LibraryGame) -> Unit)? = null
     var onReturnToGame: (() -> Unit)? = null
+    var onQuitHost: (() -> Unit)? = null
     var onSwitchHost: (() -> Unit)? = null
 
     private val hostTitleView: TextView
     private val gameCountView: TextView
     private val backToGameButton: Button
+    private val quitHostButton: Button
+    private val quitConfirm: TwoTapConfirm
     private val switchHostButton: Button
     private val gridView: GridView
     private val loadingCard: LinearLayout
@@ -120,6 +123,32 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             }
         header.addView(
             backToGameButton,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply {
+                marginEnd = dp(8)
+            },
+        )
+
+        quitHostButton =
+            Button(context).apply {
+                isAllCaps = false
+                setTextColor(COLOR_TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(240)
+                minHeight = dp(40)
+                minimumHeight = dp(40)
+                setPadding(dp(14), 0, dp(14), 0)
+                background =
+                    createButtonDrawable(fillColor = COLOR_CARD, strokeColor = COLOR_CARD_BORDER)
+                visibility = View.GONE
+            }
+        quitConfirm =
+            TwoTapConfirm(quitHostButton, context.getString(R.string.quit_host_confirm)) {
+                onQuitHost?.invoke()
+            }
+        header.addView(
+            quitHostButton,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply {
                 marginEnd = dp(8)
             },
@@ -263,6 +292,13 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         }
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != View.VISIBLE) {
+            quitConfirm.reset()
+        }
+    }
+
     fun reset() {
         displayedSnapshot = null
         activeGameId = -1
@@ -277,9 +313,16 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         runningTitle: String?,
         activeGameId: Int,
         bootingTitle: String?,
+        canQuit: Boolean,
+        quitEnabled: Boolean,
     ) {
         hostTitleView.text = hostName
         this.bootingGameTitle = bootingTitle
+
+        quitHostButton.visibility = if (canQuit) View.VISIBLE else View.GONE
+        quitConfirm.label = context.getString(R.string.quit_host, hostName)
+        quitHostButton.isEnabled = quitEnabled
+        quitHostButton.alpha = if (quitEnabled) 1f else 0.45f
 
         if (runningTitle != null) {
             val displayTitle = runningTitle.ifBlank { context.getString(R.string.current_game) }

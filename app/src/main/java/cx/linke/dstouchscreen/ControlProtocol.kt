@@ -84,12 +84,18 @@ sealed interface ClientCommand {
     data class SaveState(override val id: Long) : ClientCommand
 
     data class LoadState(override val id: Long) : ClientCommand
+
+    data class Stop(override val id: Long) : ClientCommand
+
+    data class Quit(override val id: Long) : ClientCommand
 }
 
 object ControlProtocol {
     const val CAP_LIBRARY = "library"
     const val CAP_PAUSE = "pause"
     const val CAP_SAVESTATES = "savestates"
+    const val CAP_STOP = "stop"
+    const val CAP_QUIT = "quit"
 
     private const val MAX_LIBRARY_CHUNKS = 4_096
 
@@ -222,6 +228,8 @@ object ControlProtocol {
             is ClientCommand.SetPaused -> CAP_PAUSE
             is ClientCommand.SaveState,
             is ClientCommand.LoadState -> CAP_SAVESTATES
+            is ClientCommand.Stop -> CAP_STOP
+            is ClientCommand.Quit -> CAP_QUIT
         }
 
     fun encodeCommandJson(command: ClientCommand): String {
@@ -242,6 +250,12 @@ object ControlProtocol {
             }
             is ClientCommand.LoadState -> {
                 obj.put("cmd", "load_state")
+            }
+            is ClientCommand.Stop -> {
+                obj.put("cmd", "stop")
+            }
+            is ClientCommand.Quit -> {
+                obj.put("cmd", "quit")
             }
         }
         return obj.toString()

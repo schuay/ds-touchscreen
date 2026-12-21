@@ -40,6 +40,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         SET_PAUSED,
         SAVE_STATE,
         LOAD_STATE,
+        STOP,
+        QUIT;
+
+        /** May stop the running game, which can take the emulator several seconds. */
+        val mayStopGame: Boolean
+            get() = this == BOOT || this == STOP || this == QUIT
     }
 
     private data class PendingCommand(
@@ -77,7 +83,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var surfaceView: AspectRatioSurfaceView
-    private lateinit var noVideoNotice: TextView
     private lateinit var libraryView: LibraryGridView
     private lateinit var drawerView: InGameDrawerView
     private lateinit var overlayRoot: View
@@ -161,7 +166,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                         enterPicker(errorMessage = reason)
                     }
                     is UiState.Streaming -> {
-                        enterReconnecting(current.host)
+                        // The host closes its end while it quits.
+                        if (current.pendingCommands.values.any { it.kind == CommandKind.QUIT }) {
+                            enterPicker()
+                        } else {
+                            enterReconnecting(current.host)
+                        }
                     }
                     is UiState.Reconnecting -> {
                         scheduleReconnect()
@@ -222,7 +232,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
         rootContainer = findViewById(R.id.root_container)
         surfaceView = findViewById(R.id.surface_view)
-        noVideoNotice = findViewById(R.id.no_video_notice)
         libraryView = findViewById(R.id.library_view)
         drawerView = findViewById(R.id.drawer_view)
         overlayRoot = findViewById(R.id.overlay_root)
@@ -374,6 +383,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 renderUi()
             }
         }
+        libraryView.onQuitHost = {
+            dispatchCommand(CommandKind.QUIT) { id -> ClientCommand.Quit(id = id) }
+        }
         libraryView.onSwitchHost = { cancelAndReturnToPicker() }
 
         drawerView.onDismiss = {
@@ -401,6 +413,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 uiState = current.copy(browsing = true, drawerOpen = false)
                 renderUi()
             }
+        }
+        drawerView.onStopGame = {
+            dispatchCommand(CommandKind.STOP) { id -> ClientCommand.Stop(id = id) }
+        }
+        drawerView.onQuitHost = {
+            dispatchCommand(CommandKind.QUIT) { id -> ClientCommand.Quit(id = id) }
         }
         drawerView.onSwitchHost = { cancelAndReturnToPicker() }
 
@@ -479,6 +497,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     current.pendingCommands.values.any {
                         it.kind == CommandKind.SAVE_STATE || it.kind == CommandKind.LOAD_STATE
                     }
+                CommandKind.STOP,
+                CommandKind.QUIT -> current.pendingCommands.values.any { it.kind.mayStopGame }
             }
         if (alreadyBusy) return
 
@@ -511,7 +531,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 timeoutRunnable = timeoutRunnable,
             )
         uiState = current.copy(pendingCommands = current.pendingCommands + (cmdId to entry))
-        mainHandler.postDelayed(timeoutRunnable, COMMAND_TIMEOUT_MS)
+        // Booting, stopping and quitting wait for the emulator to shut a game down.
+        val timeoutMs = if (kind.mayStopGame) SLOW_COMMAND_TIMEOUT_MS else COMMAND_TIMEOUT_MS
+        mainHandler.postDelayed(timeoutRunnable, timeoutMs)
         renderUi()
     }
 
@@ -535,8 +557,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     nextDrawerOpen = false
                 }
             }
+            CommandKind.QUIT -> {
+                if (result.ok) {
+                    cancelAndReturnToPicker()
+                    return
+                }
+            }
             CommandKind.SET_PAUSED,
-            CommandKind.SAVE_STATE -> Unit
+            CommandKind.SAVE_STATE,
+            CommandKind.STOP -> Unit
         }
 
         uiState =
@@ -891,7 +920,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 statusSection.visibility = View.GONE
                 libraryView.visibility = View.GONE
                 drawerView.visibility = View.GONE
-                noVideoNotice.visibility = View.GONE
                 if (current.errorMessage.isNullOrBlank()) {
                     pickerError.visibility = View.GONE
                 } else {
@@ -905,7 +933,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 statusSection.visibility = View.VISIBLE
                 libraryView.visibility = View.GONE
                 drawerView.visibility = View.GONE
-                noVideoNotice.visibility = View.GONE
                 statusMessage.text = getString(R.string.connecting_to, current.displayName)
                 statusActionButton.text = getString(R.string.cancel)
             }
@@ -919,7 +946,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 statusSection.visibility = View.VISIBLE
                 libraryView.visibility = View.GONE
                 drawerView.visibility = View.GONE
-                noVideoNotice.visibility = View.GONE
                 statusMessage.text = getString(R.string.reconnecting_to, current.host.displayName)
                 statusActionButton.text = getString(R.string.switch_host)
             }
@@ -932,9 +958,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             // Legacy/melonDS host without control messages: pure game surface.
             libraryView.visibility = View.GONE
             drawerView.visibility = View.GONE
-            noVideoNotice.visibility = View.GONE
             return
         }
+
+        val pendingKinds = current.pendingCommands.values.map { it.kind }
+        val stopOrQuitPending = CommandKind.STOP in pendingKinds || CommandKind.QUIT in pendingKinds
 
         val showLibrary = serverState.state == EmulationState.IDLE || current.browsing
         if (showLibrary) {
@@ -961,23 +989,25 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 runningTitle = runningTitle,
                 activeGameId = activeGameId,
                 bootingTitle = bootingTitle,
+                canQuit = ControlProtocol.CAP_QUIT in serverState.capabilities,
+                quitEnabled = !stopOrQuitPending && bootingTitle == null,
             )
             libraryView.visibility = View.VISIBLE
             drawerView.visibility = View.GONE
-            noVideoNotice.visibility = View.GONE
             return
         }
 
         libraryView.visibility = View.GONE
-        noVideoNotice.visibility = if (serverState.video) View.GONE else View.VISIBLE
 
-        if (current.drawerOpen) {
-            val pendingKinds = current.pendingCommands.values.map { it.kind }
+        // Without video there is no game surface to show, so the controls are the screen.
+        if (current.drawerOpen || !serverState.video) {
             drawerView.bind(
+                hostName = current.host.displayName,
                 state = serverState,
                 pausePending = CommandKind.SET_PAUSED in pendingKinds,
                 savePending = CommandKind.SAVE_STATE in pendingKinds,
                 loadPending = CommandKind.LOAD_STATE in pendingKinds,
+                stopOrQuitPending = stopOrQuitPending,
             )
             drawerView.visibility = View.VISIBLE
         } else {
@@ -1083,6 +1113,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                         uiState = current.copy(browsing = false)
                         renderUi()
                     }
+                    !serverState.video -> {
+                        cancelAndReturnToPicker()
+                    }
                     else -> {
                         val opening = !current.drawerOpen
                         if (opening) {
@@ -1142,6 +1175,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         const val DOUBLE_BACK_WINDOW_MS = 1_500L
         const val SURFACE_AWAIT_TIMEOUT_MS = 500L
         const val COMMAND_TIMEOUT_MS = 15_000L
+        const val SLOW_COMMAND_TIMEOUT_MS = 60_000L
         const val RESULT_PILL_DURATION_MS = 1_800L
     }
 }

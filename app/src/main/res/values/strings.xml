@@ -28,7 +28,11 @@
     <string name="load_state">Load state</string>
     <string name="load_state_with_age">Load state · %1$s</string>
     <string name="switch_game">Switch Game</string>
-    <string name="video_needs_vulkan">Video needs the Vulkan renderer</string>
+    <string name="no_video">No video from this host</string>
+    <string name="stop_game">Stop Game</string>
+    <string name="stop_game_confirm">Tap again to stop</string>
+    <string name="quit_host">Quit %1$s</string>
+    <string name="quit_host_confirm">Tap again to quit</string>
     <string name="command_no_response">No response</string>
     <string name="command_failed">Command failed</string>
 </resources>

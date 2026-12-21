@@ -200,6 +200,8 @@ class ControlProtocolTest {
                 ClientCommand.SetPaused(id = 2L, paused = true) to ControlProtocol.CAP_PAUSE,
                 ClientCommand.SaveState(id = 3L) to ControlProtocol.CAP_SAVESTATES,
                 ClientCommand.LoadState(id = 4L) to ControlProtocol.CAP_SAVESTATES,
+                ClientCommand.Stop(id = 5L) to ControlProtocol.CAP_STOP,
+                ClientCommand.Quit(id = 6L) to ControlProtocol.CAP_QUIT,
             )
 
         for ((cmd, expectedCap) in commands) {
@@ -224,6 +226,8 @@ class ControlProtocolTest {
                 }
                 is ClientCommand.SaveState -> assertEquals("save_state", parsed.getString("cmd"))
                 is ClientCommand.LoadState -> assertEquals("load_state", parsed.getString("cmd"))
+                is ClientCommand.Stop -> assertEquals("stop", parsed.getString("cmd"))
+                is ClientCommand.Quit -> assertEquals("quit", parsed.getString("cmd"))
             }
         }
     }

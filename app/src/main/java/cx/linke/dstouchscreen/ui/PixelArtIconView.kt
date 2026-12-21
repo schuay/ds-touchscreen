@@ -93,6 +93,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             clipPath.addRoundRect(boundsRectF, radiusPx, radiusPx, Path.Direction.CW)
             val saveCount = canvas.save()
             canvas.clipPath(clipPath)
+            // Pixel art stays unfiltered; larger artwork is scaled down and needs filtering.
+            bitmapPaint.isFilterBitmap = bmp.width > BASE_ICON_PX
             canvas.drawBitmap(bmp, null, dstRect, bitmapPaint)
             canvas.restoreToCount(saveCount)
 

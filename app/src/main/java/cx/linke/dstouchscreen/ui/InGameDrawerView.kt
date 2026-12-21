@@ -34,15 +34,22 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     var onSaveState: (() -> Unit)? = null
     var onLoadState: (() -> Unit)? = null
     var onSwitchGame: (() -> Unit)? = null
+    var onStopGame: (() -> Unit)? = null
+    var onQuitHost: (() -> Unit)? = null
     var onSwitchHost: (() -> Unit)? = null
 
     private val titleView: TextView
     private val statusPillView: TextView
+    private val noVideoView: TextView
     private val pauseButton: Button
     private val saveStateButton: Button
     private val loadStateButton: Button
     private val switchGameButton: Button
+    private val stopGameButton: Button
+    private val quitHostButton: Button
     private val switchHostButton: Button
+    private val stopConfirm: TwoTapConfirm
+    private val quitConfirm: TwoTapConfirm
 
     private var currentPaused: Boolean = false
 
@@ -109,6 +116,22 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         headerRow.addView(statusPillView)
         card.addView(headerRow)
 
+        noVideoView =
+            TextView(context).apply {
+                text = context.getString(R.string.no_video)
+                setTextColor(COLOR_TEXT_SECONDARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                visibility = View.GONE
+            }
+        card.addView(
+            noVideoView,
+            LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+                .apply { topMargin = dp(6) },
+        )
+
         pauseButton =
             createActionButton(primary = true).apply {
                 setOnClickListener { onTogglePause?.invoke(!currentPaused) }
@@ -135,6 +158,23 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             }
         card.addView(switchGameButton, buttonLayoutParams(topMarginDp = 14))
 
+        stopGameButton =
+            createActionButton(primary = false).apply {
+                text = context.getString(R.string.stop_game)
+            }
+        stopConfirm =
+            TwoTapConfirm(stopGameButton, context.getString(R.string.stop_game_confirm)) {
+                onStopGame?.invoke()
+            }
+        card.addView(stopGameButton, buttonLayoutParams(topMarginDp = 8))
+
+        quitHostButton = createActionButton(primary = false)
+        quitConfirm =
+            TwoTapConfirm(quitHostButton, context.getString(R.string.quit_host_confirm)) {
+                onQuitHost?.invoke()
+            }
+        card.addView(quitHostButton, buttonLayoutParams(topMarginDp = 8))
+
         switchHostButton =
             createActionButton(primary = false).apply {
                 text = context.getString(R.string.switch_host)
@@ -154,13 +194,16 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     }
 
     fun bind(
+        hostName: String,
         state: ServerControlMessage.State,
         pausePending: Boolean,
         savePending: Boolean,
         loadPending: Boolean,
+        stopOrQuitPending: Boolean,
         nowEpochSec: Long = System.currentTimeMillis() / 1_000L,
     ) {
         titleView.text = state.title.ifBlank { context.getString(R.string.current_game) }
+        noVideoView.visibility = if (state.video) View.GONE else View.VISIBLE
 
         val paused = state.state == EmulationState.PAUSED
         currentPaused = paused
@@ -206,6 +249,23 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 
         switchGameButton.visibility =
             if (ControlProtocol.CAP_LIBRARY in caps) View.VISIBLE else View.GONE
+
+        stopGameButton.visibility =
+            if (ControlProtocol.CAP_STOP in caps) View.VISIBLE else View.GONE
+        setButtonEnabled(stopGameButton, !stopOrQuitPending, primary = false)
+
+        quitHostButton.visibility =
+            if (ControlProtocol.CAP_QUIT in caps) View.VISIBLE else View.GONE
+        quitConfirm.label = context.getString(R.string.quit_host, hostName)
+        setButtonEnabled(quitHostButton, !stopOrQuitPending, primary = false)
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != View.VISIBLE) {
+            stopConfirm.reset()
+            quitConfirm.reset()
+        }
     }
 
     private fun setButtonEnabled(button: Button, enabled: Boolean, primary: Boolean) {
@@ -284,5 +344,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         const val COLOR_FAVORITE = 0xFFF5C451.toInt()
         const val COLOR_CONFIRMATION = 0xFF38D399.toInt()
         const val COLOR_TEXT_PRIMARY = 0xFFF2F4F8.toInt()
+        const val COLOR_TEXT_SECONDARY = 0xFFA0A8B8.toInt()
     }
 }
